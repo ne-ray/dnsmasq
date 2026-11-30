@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1
+
+FROM debian:trixie-slim
+
+RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        bash \
+        tini \
+        dnsmasq-base; \
+    getent group dnsmasq >/dev/null || groupadd --system dnsmasq; \
+    id dnsmasq >/dev/null 2>&1 || useradd --system \
+        --gid dnsmasq \
+        --no-create-home \
+        --shell /usr/sbin/nologin dnsmasq; \
+    mkdir -p /etc/dnsmasq.d; \
+    printf 'user=dnsmasq\ngroup=dnsmasq\ninterface=*\nconf-dir=/etc/dnsmasq.d,*.conf\n' \
+        > /etc/dnsmasq.default; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=755 entrypoint.sh /usr/bin/dnsmasq.sh
+
+ENV DNS1="1.0.0.1"
+ENV DNS2="1.1.1.1"
+
+EXPOSE 53/tcp 53/udp 67/udp
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/bin/dnsmasq.sh"]
