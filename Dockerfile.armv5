@@ -7,6 +7,7 @@ RUN set -eu; \
     apt-get install -y --no-install-recommends \
         bash \
         tini \
+        unzip \
         dnsmasq-base; \
     getent group dnsmasq >/dev/null || groupadd --system dnsmasq; \
     id dnsmasq >/dev/null 2>&1 || useradd --system \

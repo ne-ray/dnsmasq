@@ -62,6 +62,16 @@ jobs:
               dnsmasq --version
             '
 
+      - name: Test extracting a routing list
+        run: |
+          cd "$RUNNER_TEMP"
+          echo 'server=/example.org/192.0.2.1' > routing.list
+          zip -q routing.zip routing.list
+          docker run --rm --platform linux/arm/v5 --entrypoint unzip \
+            -v "$RUNNER_TEMP/routing.zip:/tmp/routing.zip:ro" \
+            "$IMAGE" -p /tmp/routing.zip routing.list > extracted.list
+          cmp routing.list extracted.list
+
       - name: Test DNS over UDP and TCP
         run: |
           sudo apt-get update
