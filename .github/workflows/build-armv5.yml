@@ -1,0 +1,108 @@
+name: Build ARMv5
+
+on:
+  push:
+    branches:
+      - armv5
+    paths:
+      - Dockerfile.armv5
+      - entrypoint.sh
+      - .github/workflows/build-armv5.yml
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-armv5
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}:armv5
+
+jobs:
+  build:
+    name: Build and test ARMv5
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.armv5
+          platforms: linux/arm/v5
+          load: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      - name: Check architecture and version
+        run: |
+          docker run --rm \
+            --platform linux/arm/v5 \
+            --entrypoint /bin/sh \
+            "$IMAGE" -ec '
+              test "$(dpkg --print-architecture)" = armel
+              dnsmasq --version
+            '
+
+      - name: Test DNS over UDP and TCP
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dnsutils
+
+          mkdir -p test-config
+          echo 'address=/test.invalid/198.18.0.40' \
+            > test-config/test.conf
+
+          docker run -d \
+            --name dnsmasq-test \
+            --platform linux/arm/v5 \
+            -p 127.0.0.1:1053:53/udp \
+            -p 127.0.0.1:1053:53/tcp \
+            -v "$PWD/test-config:/etc/dnsmasq.d:ro" \
+            "$IMAGE"
+
+          sleep 5
+          docker logs dnsmasq-test
+
+          test "$(dig @127.0.0.1 -p 1053 \
+            test.invalid A +short +time=3 +tries=2)" \
+            = "198.18.0.40"
+
+          test "$(dig @127.0.0.1 -p 1053 \
+            test.invalid A +short +tcp +time=3 +tries=2)" \
+            = "198.18.0.40"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish image
+        run: docker push "$IMAGE"
+
+      - name: Inspect published image
+        run: docker buildx imagetools inspect "$IMAGE"
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f dnsmasq-test || true
